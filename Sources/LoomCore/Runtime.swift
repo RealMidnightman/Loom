@@ -1558,6 +1558,12 @@ public final class LoomRuntime {
     private var localPatchFields: [String] = []
     private var localPatchWhole = SlotSet()
     private var localPatchRecords: [LocalRecordChange] = []
+    private var localPatchMemoLocal = -1
+    private var localPatchMemoFields: [String] = []
+    private var localPatchMemoGeneration: UInt32 = 0
+    private var localPatchMemoActive: UInt32 = 0
+    private var localPatchMemoDisabled = false
+    private var localPatchMemoResults: [UInt16] = []
     private var localReadSummaries: [LocalReadSummary?] = []
     private lazy var argumentReads = LoomArgumentReads(exprs)
     private var refinedDeps: [ExprFieldDeps?] = []
@@ -3622,11 +3628,48 @@ public final class LoomRuntime {
         return false
     }
 
+    private func beginLocalPatchMemo(_ local: Int, _ fields: [String]) {
+        guard !localPatchMemoDisabled, trust == .app, local >= 0, local < LoomRuntime.bindLocalsPatch,
+              exprs.count <= 16_384, fields.count <= 4,
+              fields.allSatisfy({ $0.utf8.count <= 64 }) else { return }
+        if localPatchMemoGeneration == 0 || localPatchMemoLocal != local || localPatchMemoFields != fields {
+            localPatchMemoGeneration &+= 2
+            if localPatchMemoGeneration == 0 {
+                localPatchMemoDisabled = true
+                localPatchMemoResults = []
+                localPatchMemoFields = []
+                return
+            }
+            if UInt16(truncatingIfNeeded: localPatchMemoGeneration) == 0 {
+                localPatchMemoGeneration &+= 2
+                localPatchMemoResults = [UInt16](repeating: 0, count: exprs.count)
+            } else if localPatchMemoResults.count != exprs.count {
+                localPatchMemoResults = [UInt16](repeating: 0, count: exprs.count)
+            }
+            localPatchMemoLocal = local
+            localPatchMemoFields = fields
+        }
+        localPatchMemoActive = localPatchMemoGeneration
+    }
+
     @inline(__always)
     private func localAffected(_ ex: Expr, _ x: Int32) -> Bool {
         guard ex.usesLocals else { return false }
         if localPatchLocal < 0 { return true }
-        if localPatchRecords.isEmpty { return localPatchMatches(ex) }
+        if localPatchRecords.isEmpty {
+            let generation = localPatchMemoActive
+            if trust == .app, generation != 0, generation == localPatchMemoGeneration,
+               localPatchLocal == localPatchMemoLocal, localPatchWhole.isEmpty {
+                let i = Int(x)
+                let stamp = UInt16(truncatingIfNeeded: generation)
+                let cached = localPatchMemoResults[i]
+                if cached & ~UInt16(1) == stamp { return cached & 1 != 0 }
+                let matches = localPatchMatches(ex)
+                localPatchMemoResults[i] = stamp | (matches ? 1 : 0)
+                return matches
+            }
+            return localPatchMatches(ex)
+        }
         return recordPatchMatches(x)
     }
 
@@ -6218,11 +6261,14 @@ public final class LoomRuntime {
         let savedFields = localPatchFields
         let savedWhole = localPatchWhole
         let savedRecords = localPatchRecords
+        let savedMemoActive = localPatchMemoActive
+        localPatchMemoActive = 0
         localPatchRecords = []
         if let fields {
             localPatchLocal = itemSlot
             localPatchFields = fields
             localPatchWhole = SlotSet()
+            beginLocalPatchMemo(itemSlot, fields)
         } else {
             localPatchLocal = -1
         }
@@ -6234,6 +6280,7 @@ public final class LoomRuntime {
         localPatchFields = savedFields
         localPatchWhole = savedWhole
         localPatchRecords = savedRecords
+        localPatchMemoActive = savedMemoActive
         if stats.evaluations != before { stats.rowUpdates += 1 }
         recomputeSubtree(row)
     }
