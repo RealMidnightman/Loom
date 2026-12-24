@@ -164,7 +164,7 @@ public final class LoomLoadMoreTracker {
             }
             for group in groups {
                 var pager = group.pager
-                pager.token = .list(group.tokens.count == 1 ? [pager.token] : group.tokens)
+                pager.token = .list(group.tokens)
                 var gate = group.id.map { gates[$0] ?? LoomLoadMoreGate() } ?? scroll.gate
                 let fire = gate.fireShared(pager, remaining: remaining, sectionTokenChanged: group.tokenChanged)
                 if let id = group.id { gates[id] = gate } else { scroll.gate = gate }
