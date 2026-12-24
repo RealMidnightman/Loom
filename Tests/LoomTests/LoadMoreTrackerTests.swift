@@ -3,6 +3,45 @@ import LoomCore
 import XCTest
 
 final class LoadMoreTrackerTests: XCTestCase {
+    func testHiddenSinglePagerKeepsItsInFlightTokenUntilShown() throws {
+        for (modifier, id) in [(".loadMore(token: rows)", "list"), (".loadMore(id: \"feed\", token: rows)", "feed")] {
+            let document = try LoomCompiler.compile("""
+            state rows = 10
+            state isHidden = false
+            ScrollView {
+                VStack { Text("Row") }\(modifier).hidden(isHidden)
+            }.frame(height: 200)
+            """)
+            let session = LoomLayoutSession(document: document, measurer: FixedMeasurer())
+            let tracker = LoomLoadMoreTracker()
+            func pages() -> [String] {
+                _ = session.layout(in: CGSize(width: 240, height: 200))
+                var requested: [String] = []
+                tracker.check(session.runtime) { requested.append($0) }
+                return requested
+            }
+            XCTAssertEqual(pages(), [id])
+            XCTAssertEqual(pages(), [])
+            session.runtime.set("isHidden", .bool(true))
+            XCTAssertEqual(pages(), [])
+            session.runtime.set("rows", .int(20))
+            XCTAssertEqual(pages(), [])
+            session.runtime.set("rows", .int(10))
+            XCTAssertEqual(pages(), [])
+            session.runtime.set("isHidden", .bool(false))
+            XCTAssertEqual(pages(), [], "\(id): reappearing with the same visible token must not rearm")
+            session.runtime.set("rows", .int(11))
+            XCTAssertEqual(pages(), [id])
+            XCTAssertEqual(pages(), [])
+            session.runtime.set("isHidden", .bool(true))
+            session.runtime.set("rows", .int(12))
+            XCTAssertEqual(pages(), [])
+            session.runtime.set("isHidden", .bool(false))
+            XCTAssertEqual(pages(), [id])
+            XCTAssertEqual(pages(), [])
+        }
+    }
+
     func testViewsSharingALoadMoreIdDoNotRearmEachOther() throws {
         let document = try LoomCompiler.compile("""
         state rows = 10
