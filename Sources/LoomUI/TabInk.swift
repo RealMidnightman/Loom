@@ -119,7 +119,7 @@ final class LoomTabIconInk {
                     copy.position = frame.origin
                     shape.addSublayer(copy)
                 }
-                fill.backgroundColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+                fill.backgroundColor = CGColorSpace(name: CGColorSpace.sRGB).flatMap { CGColor(colorSpace: $0, components: [1, 1, 1, 1]) } ?? CGColor(gray: 1, alpha: 1)
                 fill.mask = shape
                 if outside { path.addRect(area) }
                 path.addPath(outline)
