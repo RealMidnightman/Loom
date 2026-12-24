@@ -1121,12 +1121,7 @@ struct KCompiler {
             return try emitScan(KFieldScan(op: op, test: test, cache: newCache()), source, key: .c(.null), field)
         }
         guard op != .map else { return nil }
-        let negated: Bool
-        switch rest.popLast() {
-        case .binary(.eq)?: negated = false
-        case .binary(.ne)?: negated = true
-        default: return nil
-        }
+        guard case let .binary(comparison)? = rest.popLast(), let test = KFieldScan.Test(comparison, readsItem: field == nil) else { return nil }
         var key: KV
         var keyField: LoomFieldSite?
         switch rest.popFirst() {
@@ -1145,12 +1140,6 @@ struct KCompiler {
         guard rest.isEmpty, !aggregate(key) else { return nil }
         if let keyField { key = try self.field(key, keyField) }
         guard !aggregate(key) else { return nil }
-        let test: KFieldScan.Test
-        if field == nil {
-            test = negated ? .itemUnequal : .itemEqual
-        } else {
-            test = negated ? .unequal : .equal
-        }
         return try emitScan(KFieldScan(op: op, test: test, readsKeyField: keyField != nil, cache: field == nil ? 0 : newCache()), source, key: key, field)
     }
 

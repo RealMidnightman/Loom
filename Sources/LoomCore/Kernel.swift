@@ -1459,15 +1459,48 @@ final class Kernel {
 struct KFieldScan {
     enum Test: UInt8 {
         case equal, unequal, itemEqual, itemUnequal, truthy, falsy, value
+        case less, atMost, greater, atLeast, itemLess, itemAtMost, itemGreater, itemAtLeast
 
-        var readsItem: Bool { self == .itemEqual || self == .itemUnequal }
+        init?(_ comparison: BinaryOp, readsItem: Bool) {
+            switch comparison {
+            case .eq: self = readsItem ? .itemEqual : .equal
+            case .ne: self = readsItem ? .itemUnequal : .unequal
+            case .lt: self = readsItem ? .itemLess : .less
+            case .le: self = readsItem ? .itemAtMost : .atMost
+            case .gt: self = readsItem ? .itemGreater : .greater
+            case .ge: self = readsItem ? .itemAtLeast : .atLeast
+            default: return nil
+            }
+        }
 
-        var comparesKey: Bool { self == .equal || self == .unequal || readsItem }
+        var ordering: BinaryOp? {
+            switch self {
+            case .less, .itemLess: return .lt
+            case .atMost, .itemAtMost: return .le
+            case .greater, .itemGreater: return .gt
+            case .atLeast, .itemAtLeast: return .ge
+            default: return nil
+            }
+        }
+
+        var readsItem: Bool {
+            switch self {
+            case .itemEqual, .itemUnequal, .itemLess, .itemAtMost, .itemGreater, .itemAtLeast: return true
+            default: return false
+            }
+        }
+
+        var comparesKey: Bool {
+            switch self {
+            case .truthy, .falsy, .value: return false
+            default: return true
+            }
+        }
 
         var rowCost: Int {
             switch self {
-            case .equal, .unequal: return 5
-            case .itemEqual, .itemUnequal, .falsy: return 4
+            case .equal, .unequal, .less, .atMost, .greater, .atLeast: return 5
+            case .itemEqual, .itemUnequal, .itemLess, .itemAtMost, .itemGreater, .itemAtLeast, .falsy: return 4
             case .truthy, .value: return 3
             }
         }
@@ -1488,13 +1521,13 @@ struct KFieldScan {
     }
 
     init?(_ packed: Int32) {
-        guard packed >= 0, let op = EachOp(rawValue: UInt8(packed & 15)), let test = Test(rawValue: UInt8(packed >> 4 & 7)) else { return nil }
-        let readsKeyField = packed & 128 != 0
+        guard packed >= 0, let op = EachOp(rawValue: UInt8(packed & 15)), let test = Test(rawValue: UInt8(packed >> 4 & 15)) else { return nil }
+        let readsKeyField = packed & 256 != 0
         guard test == .value ? op == .map : KFieldScan.operations.contains(op), test.comparesKey || !readsKeyField else { return nil }
-        self.init(op: op, test: test, readsKeyField: readsKeyField, cache: packed >> 8)
+        self.init(op: op, test: test, readsKeyField: readsKeyField, cache: packed >> 9)
     }
 
-    var packed: Int32 { cache << 8 | (readsKeyField ? 128 : 0) | Int32(test.rawValue) << 4 | Int32(op.rawValue) }
+    var packed: Int32 { cache << 9 | (readsKeyField ? 256 : 0) | Int32(test.rawValue) << 4 | Int32(op.rawValue) }
 
     var rowCost: Int { test.rowCost + (readsKeyField ? 1 : 0) }
 
@@ -1512,15 +1545,24 @@ struct KFieldScan {
             return scan(rows, &steps) { at, _ in !KMath.field(rows[at], &cache, names, name).isTruthy }
         case .value:
             return values(rows, &cache, names, name, &steps)
-        case .itemEqual, .itemUnequal:
+        case .less, .atMost, .greater, .atLeast:
+            guard let ordering = test.ordering else { return nil }
+            return scan(rows, &steps) { at, steps in KFieldScan.ordered(ordering, KMath.field(rows[at], &cache, names, name), key, &steps) }
+        case .itemEqual, .itemUnequal, .itemLess, .itemAtMost, .itemGreater, .itemAtLeast:
             return nil
         }
     }
 
     @inline(never)
     func runItems(_ rows: [Value], _ key: Value, _ steps: inout Int) -> Value? {
+        if let ordering = test.ordering { return orderedItems(rows, ordering, key, &steps) }
         let negated = test == .itemUnequal
         return scan(rows, &steps) { at, steps in KFieldScan.same(rows[at], key, &steps) != negated }
+    }
+
+    @inline(never)
+    private func orderedItems(_ rows: [Value], _ ordering: BinaryOp, _ key: Value, _ steps: inout Int) -> Value? {
+        scan(rows, &steps) { at, steps in KFieldScan.ordered(ordering, rows[at], key, &steps) }
     }
 
     @inline(__always)
@@ -1577,6 +1619,20 @@ struct KFieldScan {
         let field = KMath.field(row, &cache, names, name)
         steps += VM.cost(field)
         return field.isTruthy
+    }
+
+    @inline(__always)
+    private static func ordered(_ comparison: BinaryOp, _ left: Value, _ right: Value, _ steps: inout Int) -> Bool {
+        if case let .int(x) = left, case let .int(y) = right {
+            switch comparison {
+            case .lt: return x < y
+            case .le: return x <= y
+            case .gt: return x > y
+            default: return x >= y
+            }
+        }
+        steps += VM.binaryCost(comparison, left, right)
+        return VM.binary(comparison, left, right).isTruthy
     }
 
     @inline(__always)

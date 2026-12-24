@@ -196,7 +196,7 @@ final class KernelListScanTests: XCTestCase {
     func testOtherBodiesKeepTheLoop() throws {
         let id = LoomFieldSite.make("id")
         let bodies: [(EachOp, [Instr])] = [
-            (.count, [.local(0)]), (.count, [.local(0), .unary(.not)]), (.count, [.localField(0, id), .unary(.neg)]), (.count, [.local(0), .slot(1), .binary(.lt)]),
+            (.count, [.local(0)]), (.count, [.local(0), .unary(.not)]), (.count, [.localField(0, id), .unary(.neg)]), (.count, [.local(0), .slot(1), .binary(.add)]),
             (.count, [.local(0), .push(.list([.int(1)])), .binary(.eq)]), (.count, [.localField(0, id), .unary(.not), .unary(.not)]),
             (.map, [.local(0)]), (.map, [.localField(0, id), .unary(.not)]), (.map, [.local(0), .slot(1), .binary(.eq)]), (.map, [.localField(1, id)]),
         ]
@@ -226,7 +226,7 @@ final class KernelListScanTests: XCTestCase {
         XCTAssertFalse(builds(KFieldScan(op: .any, test: .truthy, cache: 1), .scanFieldS))
         XCTAssertFalse(builds(KFieldScan(op: .any, test: .falsy, readsKeyField: true, cache: 0), .scanFieldS))
         XCTAssertNil(KFieldScan(KFieldScan(op: .any, test: .value, cache: 0).packed))
-        XCTAssertNil(KFieldScan(7 << 4 | Int32(EachOp.any.rawValue)))
+        XCTAssertNil(KFieldScan(15 << 4 | Int32(EachOp.any.rawValue)))
         for test in [KFieldScan.Test.equal, .unequal, .itemEqual, .itemUnequal, .truthy, .falsy] {
             let scan = KFieldScan(KFieldScan(op: .filter, test: test, readsKeyField: test.comparesKey, cache: 32768).packed)
             XCTAssertEqual(scan?.test, test)

@@ -186,7 +186,7 @@ final class KernelFieldScanTests: XCTestCase {
         let bodies: [[Instr]] = [
             [.localField(0, id), .localField(0, id), .binary(.eq)],
             [.localField(0, id), .local(1), .binary(.eq)],
-            [.localField(0, id), .slot(1), .binary(.lt)],
+            [.localField(0, id), .slot(1), .binary(.sub)],
             [.localField(0, id), .push(.list([.int(1)])), .binary(.eq)],
             [.local(0), .local(0), .binary(.eq)],
         ]
