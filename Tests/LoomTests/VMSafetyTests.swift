@@ -258,7 +258,7 @@ final class VMSafetyTests: XCTestCase {
                           .indexV, .indexKV, .indexKS, .localIndexKS, .localIndexKV, .vconst, .binV, .binVS, .callV, .hostV, .applyV,
                           .concat, .mkList, .mkRecord, .jmp, .jmpF, .jmpFV, .jmpT, .jmpTV, .listLoad, .listCount, .rangeInit,
                           .loopTest, .loopNext, .rangeItem, .listReserve, .listAppend, .listAppendItem, .listFinish, .sinc, .minmax, .sumV, .extendV, .sortList,
-                          .sumSlotFieldS, .sumSlotFieldV, .sortSlotFieldV, .filterSlotFieldDistanceS, .scanFieldV, .scanFieldS,
+                          .sumSlotFieldS, .sumSlotFieldV, .sortSlotFieldV, .filterSlotFieldDistanceS, .scanFieldV, .scanFieldS, .scanRowsV, .scanRowsS,
                           .slotIndexV, .slotElemFieldV, .slotElemFieldS, .stIndex, .stField, .astep, .lhead, .listIndexV, .listIndexS,
                           .elemColS, .cltF, .cleF, .cgtF, .cgeF, .mulAddL, .mulAddR, .mulSubL, .mulSubR, .subMulL, .subMulR,
                           .addMulL, .addMulR, .mulMulL, .mulMulR, .smov2, .smovJ, .takeList, .putList, .recInto, .elemSet, .stRec, .deopt, .ret]
@@ -272,6 +272,26 @@ final class VMSafetyTests: XCTestCase {
         return KI(op: all.randomElement(using: &rng) ?? .ret, d: r(), a: r(), b: r(), c: r(), e: r())
     }
 
+    private func randomCondition(_ rng: inout SystemRandomNumberGenerator, registers: Int) -> KCondition {
+        let searches = EachOp.allCases.filter { KFieldScan.operations.contains($0) }
+        let count = Int.random(in: 1...4, using: &rng)
+        func next(_ at: Int) -> Int32 {
+            switch Int.random(in: 0..<20, using: &rng) {
+            case 0: return Int32.random(in: Int32.min...Int32.max, using: &rng)
+            case 1..<8: return KCondition.accept
+            case 8..<14: return KCondition.reject
+            default: return at + 1 < count ? Int32(Int.random(in: at + 1..<count, using: &rng)) : KCondition.accept
+            }
+        }
+        func register() -> Int32 { Int.random(in: 0..<40, using: &rng) == 0 ? Int32.random(in: -2...Int32(registers), using: &rng) : Int32.random(in: 0..<Int32(registers), using: &rng) }
+        let terms = (0..<count).map { at in
+            KCondition.Term(test: KCondition.Test.allCases.randomElement(using: &rng) ?? .truthy, subject: KCondition.Subject.allCases.randomElement(using: &rng) ?? .item,
+                            fixed: register(), key: register(), cache: Int32.random(in: 0..<Int32(Swift.max(1, registers - 1)), using: &rng), name: Int32.random(in: 0...1, using: &rng),
+                            chargesValue: Bool.random(using: &rng), whenTrue: next(at), whenFalse: next(at))
+        }
+        return KCondition(op: searches.randomElement(using: &rng) ?? .filter, rowCost: Int.random(in: 1...9, using: &rng), terms: terms)
+    }
+
     func testRandomKernelBytecodeIsRejectedOrRunsSafely() {
         var rng = SystemRandomNumberGenerator()
         let values = VMSafetyTests.fuzzValues
@@ -283,7 +303,8 @@ final class VMSafetyTests: XCTestCase {
             var code = (0..<count).map { _ in randomKI(&rng, count: count, registers: registers) }
             code.append(KI(op: .ret))
             let operands = (0..<Int.random(in: 0...6, using: &rng)).map { _ in Int32.random(in: -Int32(registers)...Int32(registers), using: &rng) }
-            guard let k = Kernel(code: code, consts: [.int(1), .string("x")], names: ["a", "b"], caches: registers, shapes: [shape], operands: operands, callees: [],
+            guard let k = Kernel(code: code, consts: [.int(1), .string("x")], names: ["a", "b"], caches: registers, shapes: [shape], operands: operands,
+                                 conditions: (0..<2).map { _ in randomCondition(&rng, registers: registers) }, callees: [],
                                  sInit: (0..<registers).map { _ in KS(values.randomElement(using: &rng) ?? .null) ?? .null },
                                  values: registers, lists: registers, result: Int32.random(in: -Int32(registers)...Int32(registers - 1), using: &rng),
                                  baseCost: 1, usesEnvironment: false, columns: registers) else { continue }

@@ -107,6 +107,32 @@ final class KernelListScanTests: XCTestCase {
         }
     }
 
+    func testChangingShapesAndMissingFieldsMatchTheGeneralKernel() throws {
+        let id = LoomFieldSite.make("id")
+        let absent = (0..<3).map { Value.record(["at": .int($0)]) }
+        func turns(_ shapes: Int) -> [Value] {
+            (0..<9).map { at in
+                switch at % shapes {
+                case 0: return .record(["id": .int(at % 2), "z": .int(1)])
+                case 1: return .record(["at": .int(1), "id": .string("a")])
+                default: return .record(["at": .int(1)])
+                }
+            }
+        }
+        let lists: [Value] = [.list(absent), .list(absent + [.record(["id": .null, "at": .int(3)])] + absent), .list([.record(["id": .int(1)])] + absent + [.record(["id": .bool(true)])]), .list(turns(2)), .list(turns(3))]
+        for op in KernelListScanTests.searches {
+            for speculate in [true, false] {
+                let bodies: [[Instr]] = [[.localField(1, id)], [.localField(1, id), .unary(.not)], [.localField(1, id), .slot(1), .binary(.eq)], [.localField(1, id), .slot(1), .binary(.ne)]]
+                for body in bodies {
+                    let kernels = try pair(op, body, speculate: speculate)
+                    for key in KernelListScanTests.samples {
+                        for (index, rows) in lists.enumerated() { check(kernels, [rows, key], "\(op) \(body) \(key) list \(index) speculate \(speculate)") }
+                    }
+                }
+            }
+        }
+    }
+
     func testFieldListsMatchTheGeneralKernel() throws {
         let id = LoomFieldSite.make("id")
         for speculate in [true, false] {
