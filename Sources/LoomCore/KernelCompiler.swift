@@ -1097,18 +1097,30 @@ struct KCompiler {
     }
 
     private mutating func fieldScan(_ op: EachOp, _ body: [Instr], _ base: Int, _ source: KV, _ env: KEnv) throws -> KV? {
-        guard KFieldScan.operations.contains(op), !looping, inPlaceSlot == nil else { return nil }
+        guard op == .map || KFieldScan.operations.contains(op), !looping, inPlaceSlot == nil else { return nil }
         if case .range = source { return nil }
         var rest = body[...]
-        let field: LoomFieldSite
+        var field: LoomFieldSite?
         switch rest.popFirst() {
         case let .localField(local, site)? where Int(local) == base:
             field = site
         case let .local(local)? where Int(local) == base:
-            guard case let .field(site)? = rest.popFirst() else { return nil }
-            field = site
+            if case let .field(site)? = rest.first {
+                field = site
+                rest.removeFirst()
+            }
         default: return nil
         }
+        if let field, op == .map || rest.count < 2 {
+            let test: KFieldScan.Test
+            switch rest.first {
+            case nil: test = op == .map ? .value : .truthy
+            case .unary(.not)? where op != .map && rest.count == 1: test = .falsy
+            default: return nil
+            }
+            return try emitScan(KFieldScan(op: op, test: test, cache: newCache()), source, key: .c(.null), field)
+        }
+        guard op != .map else { return nil }
         let negated: Bool
         switch rest.popLast() {
         case .binary(.eq)?: negated = false
@@ -1133,12 +1145,21 @@ struct KCompiler {
         guard rest.isEmpty, !aggregate(key) else { return nil }
         if let keyField { key = try self.field(key, keyField) }
         guard !aggregate(key) else { return nil }
+        let test: KFieldScan.Test
+        if field == nil {
+            test = negated ? .itemUnequal : .itemEqual
+        } else {
+            test = negated ? .unequal : .equal
+        }
+        return try emitScan(KFieldScan(op: op, test: test, readsKeyField: keyField != nil, cache: field == nil ? 0 : newCache()), source, key: key, field)
+    }
+
+    private mutating func emitScan(_ scan: KFieldScan, _ source: KV, key: KV, _ field: LoomFieldSite?) throws -> KV {
         let keyOperand = try operand(key)
         let list = try loadList(source)
-        let scan = KFieldScan(op: op, negated: negated, readsKeyField: keyField != nil, cache: newCache())
-        let name = site(field)
+        let name = field.map { site($0) } ?? 0
         cost += 2
-        if op == .find || op == .filter {
+        if scan.returnsValue {
             let result = try newV()
             try emit(KI(op: .scanFieldV, d: result, a: list, b: keyOperand, c: scan.packed, e: name))
             return .v(result)

@@ -101,7 +101,7 @@ final class KernelFieldScanTests: XCTestCase {
         let rows = (0..<10).map { Value.record(["id": .int($0)]) }
         for op in [EachOp.find, .findIndex, .any, .count, .filter] {
             var cache: UInt64 = 0, steps = VM.stepLimit - 12
-            XCTAssertNil(KFieldScan(op: op, negated: false, readsKeyField: false, cache: 0).run(rows, .int(-1), &cache, ["id"], 0, &steps))
+            XCTAssertNil(KFieldScan(op: op, test: .equal, cache: 0).run(rows, .int(-1), &cache, ["id"], 0, &steps))
             XCTAssertEqual(steps, VM.stepLimit + 3)
         }
     }
@@ -188,7 +188,7 @@ final class KernelFieldScanTests: XCTestCase {
             [.localField(0, id), .local(1), .binary(.eq)],
             [.localField(0, id), .slot(1), .binary(.lt)],
             [.localField(0, id), .push(.list([.int(1)])), .binary(.eq)],
-            [.local(0), .slot(1), .binary(.eq)],
+            [.local(0), .local(0), .binary(.eq)],
         ]
         for body in bodies {
             let kernel = try XCTUnwrap(Kernel.build(0, [Expr(code: [.slot(0), .each(.count, 1, 0)]), Expr(code: body)]))
@@ -200,7 +200,7 @@ final class KernelFieldScanTests: XCTestCase {
 
     func testFieldScanBytecodeIsValidated() {
         func builds(_ op: KOp, _ operation: EachOp, cache: Int32 = 0, list: Int32 = 0, key: Int32 = 0, name: Int32 = 0) -> Bool {
-            let scan = KFieldScan(op: operation, negated: false, readsKeyField: false, cache: cache)
+            let scan = KFieldScan(op: operation, test: .equal, cache: cache)
             return Kernel(code: [KI(op: op, d: 0, a: list, b: key, c: scan.packed, e: name), KI(op: .ret)], consts: [], names: ["id"], caches: 1, shapes: [], operands: [],
                           callees: [], sInit: [.null], values: 1, lists: 1, result: 0, baseCost: 1, usesEnvironment: false) != nil
         }
