@@ -1,0 +1,264 @@
+name: Fixed Text compiler proof
+on:
+  push:
+    branches: [midnight/fixed-text-check-proof-ci]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'RealMidnightman/Loom' && github.ref == 'refs/heads/midnight/fixed-text-check-proof-ci' && github.actor == 'RealMidnightman'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/Loom
+          ref: 62f95a481fb0557c6c389b69c01391a52f127c35
+          path: source
+          persist-credentials: false
+      - run: curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@v3
+        with:
+          swift-version: '6.2.3'
+      - name: Prepare instruction counter
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind zlib1g-dev
+          swift --version
+          valgrind --version
+          mkdir -p "$GITHUB_WORKSPACE/proof-output"
+      - name: Original release compiler
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = 62f95a481fb0557c6c389b69c01391a52f127c35
+          git diff --exit-code
+          swift build -c release --product loomc --scratch-path "$RUNNER_TEMP/base-build" --jobs 3
+          echo "BASE=$(swift build -c release --show-bin-path --scratch-path "$RUNNER_TEMP/base-build")/loomc" >> "$GITHUB_ENV"
+      - name: Exact candidate
+        working-directory: source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def edit(path, changes):
+              p=Path(path); s=p.read_text(encoding='utf-8')
+              for a,b in changes:
+                  assert s.count(a)==1,(path,a,s.count(a))
+                  s=s.replace(a,b,1)
+              p.write_text(s,encoding='utf-8')
+          def add(path,s):
+              p=Path(path); assert not p.exists(),p; p.write_text(s,encoding='utf-8')
+          codegen='Sources/LoomCompiler/Codegen.swift'
+          public_sig='    public static func compile(_ source: String, prelude: String? = nil, libraries: LoomLibraries? = nil, trust: LoomTrust = .app, resources: ((String) -> String?)? = nil, modules: LoomModuleResolver? = nil, sourceID: String? = nil, theme: LoomThemeVocabulary? = nil, warnings: ((CompileError) -> Void)? = nil) throws -> Document {'
+          package_sig='    package static func compile(_ source: String, prelude: PreparedPrelude, libraries: LoomLibraries, trust: LoomTrust, resources: ((String) -> String?)?, modules: LoomModuleResolver?, sourceID: String? = nil, theme: LoomThemeVocabulary?, warnings: ((CompileError) -> Void)?, localizationReferences: (([(key: String, line: Int)]) -> Void)?) throws -> Document {'
+          map_sig='    package static func compileWithSourceMap(_ source: String, prelude: String?, preludeCache: PreludeCache, libraries: LoomLibraries?, trust: LoomTrust, resources: ((String) -> String?)? = nil, modules: LoomModuleResolver?, sourceID: String?, moduleParseCache: ModuleParseCache?, warnings: ((CompileError) -> Void)?) throws -> (document: Document, sourceMap: [Int32: Range<Int>]) {'
+          private_sig='    private static func compileDocument(_ source: String, preparePrelude: () throws -> PreparedPrelude?, libraries: LoomLibraries?, trust: LoomTrust, resources: ((String) -> String?)?, modules: LoomModuleResolver? = nil, sourceID: String? = nil, theme: LoomThemeVocabulary? = nil, warnings: ((CompileError) -> Void)?, includesSourceMap: Bool, moduleParseCache: ModuleParseCache? = nil, localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil) throws -> (document: Document, sourceMap: [Int32: Range<Int>]) {'
+          public_forward='        try compileDocument(source, preparePrelude: { try prelude.map(PreparedPrelude.init) }, libraries: libraries, trust: trust,\n'+'                            resources: resources, modules: modules, sourceID: sourceID, theme: theme, warnings: warnings, includesSourceMap: false).document'
+          checked='            let checked = try Codegen.checkedProps(props, for: kind, at: loc)\n'
+          edit(codegen,[
+              (public_sig,public_sig.replace('warnings:', 'interfaceChecks: Bool = false, warnings:',1)),
+              (public_forward,public_forward.replace('includesSourceMap: false)', 'includesSourceMap: false, interfaceChecks: interfaceChecks)')),
+              (package_sig,package_sig.replace('warnings:', 'interfaceChecks: Bool = false, warnings:',1)),
+              ('includesSourceMap: false, localizationReferences: localizationReferences).document','includesSourceMap: false, localizationReferences: localizationReferences, interfaceChecks: interfaceChecks).document'),
+              (map_sig,map_sig.replace('warnings:', 'interfaceChecks: Bool = false, warnings:',1)),
+              ('warnings: warnings, includesSourceMap: true,\n                            moduleParseCache: moduleParseCache)','warnings: warnings, includesSourceMap: true,\n                            moduleParseCache: moduleParseCache, interfaceChecks: interfaceChecks)'),
+              (private_sig,private_sig.replace('localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil)', 'localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil, interfaceChecks: Bool = false)')),
+              ('        gen.collectsWarnings = warnings != nil\n','        gen.collectsWarnings = warnings != nil\n        gen.interfaceChecks = interfaceChecks && warnings != nil\n'),
+              ('    var collectsWarnings = false\n','    var collectsWarnings = false\n    var interfaceChecks = false\n'),
+              (checked,checked+'''            if interfaceChecks, kind == .text, args.contains(where: { argument in
+                          guard argument.label == nil || argument.label == "text", case let .expr(expression) = argument.value,
+                                case let .call(function, _, _) = expression else { return false }
+                          return function == "l10n" || function == "l10nPlural"
+                      }) {
+                          lintFixedLocalizedText(checked, loc: loc, scope: scope)
+                      }
+          ''')])
+          edit('Sources/LoomTools/Portable/PortableCheck.swift',[
+              ('        warnings: ((CompileError) -> Void)? = nil\n    ) throws -> Document {','        interfaceChecks: Bool = false,\n        warnings: ((CompileError) -> Void)? = nil\n    ) throws -> Document {'),
+              ('            theme: theme,\n            warnings: warnings,\n            localizationReferences: localizationReferences','            theme: theme,\n            interfaceChecks: interfaceChecks,\n            warnings: warnings,\n            localizationReferences: localizationReferences'),
+              ('                localizationReferences: localizationReferences,\n                warnings: warnings\n','                localizationReferences: localizationReferences,\n                interfaceChecks: warnings != nil,\n                warnings: warnings\n')])
+          edit('Sources/LoomUI/Portable/Compilation.swift',[
+              ('    private static let warningKey = "LoomCompilation.warningCapture"\n','    private static let warningKey = "LoomCompilation.warningCapture"\n\n    @_spi(LoomTools) public static var isCapturingWarnings: Bool {\n        Thread.current.threadDictionary[warningKey] is WarningCapture\n    }\n')])
+          edit('Sources/LoomTools/Portable/PortableCompilation.swift',[
+              ('import LoomUI\n','@_spi(LoomTools) import LoomUI\n'),
+              ('moduleParseCache: moduleParseCache, warnings: { warnings.append','moduleParseCache: moduleParseCache, interfaceChecks: isCapturingWarnings, warnings: { warnings.append')])
+          add('Sources/LoomCompiler/FixedTextLint.swift', '''import LoomCore
+
+          extension Codegen {
+              private static func fixedTextBound(_ prop: PropValue) -> Bool {
+                  guard case let .constant(value) = prop else { return false }
+                  switch value {
+                  case .int, .double, .string:
+                      return value.asFiniteDouble.map { $0 > 0 } ?? false
+                  default:
+                      return false
+                  }
+              }
+
+              mutating func lintFixedLocalizedText(_ props: [Prop], loc: Location, scope: Scope) {
+                  var fixedWidth = false, fixedHeight = false
+                  for prop in props {
+                      switch prop.key {
+                      case .width: fixedWidth = Codegen.fixedTextBound(prop.value)
+                      case .height: fixedHeight = Codegen.fixedTextBound(prop.value)
+                      case .lineLimit, .truncation, .grow, .minWidth, .maxWidth, .minHeight, .maxHeight:
+                          return
+                      default: break
+                      }
+                  }
+                  guard fixedWidth, fixedHeight else { return }
+                  reportLostInput("Localized text in a fixed width and height may be cut in longer languages. Let the height grow by removing the fixed height, or set .lineLimit(n) when truncation is intended (loom docs text).", at: loc, scope: scope, strict: false)
+              }
+          }
+          ''')
+          add('Tests/LoomTests/FixedTextLintTests.swift',r'''import LoomCompiler
+          import LoomCore
+          import XCTest
+
+          final class FixedTextLintTests: XCTestCase {
+              private func warnings(_ source: String, enabled: Bool = true) throws -> [CompileError] {
+                  var found: [CompileError] = []
+                  _ = try LoomCompiler.compile(source, interfaceChecks: enabled, warnings: { found.append($0) })
+                  return found.filter { $0.message.hasPrefix("Localized text in a fixed width and height") }
+              }
+
+              func testFixedLocalizedTextWarnsOnlyInCheckMode() throws {
+                  let bad = """
+                  VStack {
+                      Text(l10n("Settings.Title")).frame(width: 80, height: 18)
+                      Text(l10nPlural("Inbox.Messages", 2)).frame(80, height: 18)
+                  }
+                  """
+                  let found = try warnings(bad)
+                  XCTAssertEqual(found.map(\.line), [2, 3])
+                  XCTAssertTrue(found.allSatisfy { !$0.strict && $0.message.contains(".lineLimit(n)") })
+                  XCTAssertTrue(try warnings(bad, enabled: false).isEmpty)
+              }
+
+              func testFlexibleOrIntentionalFixedTextDoesNotWarn() throws {
+                  let good = """
+                  state width = 80
+                  VStack {
+                      Text(l10n("Settings.Title")).frame(width: 80)
+                      Text(l10n("Settings.Title")).frame(width: width, height: 18)
+                      Text(l10n("Settings.Title")).frame(width: "50%", height: 18)
+                      Text(l10n("Settings.Title")).frame(width: 80, height: 18).lineLimit(1)
+                      Text(l10n("Settings.Title")).frame(width: 80, height: 18).lines(1)
+                      Text(l10n("Settings.Title")).frame(width: 80, height: 18).lineBreak(.balance)
+                      Text("?").frame(width: 18, height: 18)
+                  }
+                  """
+                  XCTAssertTrue(try warnings(good).isEmpty)
+              }
+          }
+          ''')
+          edit('Sources/LoomCompiler/Docs/text.md', [('### selectable\n','''### Localized text in a fixed frame
+
+          A fixed width and height can cut a longer translation. The interface check warns when a direct l10n or l10nPlural text has numeric fixed width and height and no explicit line policy. Let the text wrap by removing the fixed height, or use an explicit line limit when truncation is the design. Width-only wrapping, measured or dynamic sizes and nonlocalized text are not flagged.
+
+          Wrong: Text(l10n("Settings.Title")).frame(width: 80, height: 18).
+
+          Right: Text(l10n("Settings.Title")).frame(width: 80).
+
+          For intentional one-line truncation: Text(l10n("Settings.Title")).lineLimit(1).frame(width: 80, height: 18).
+
+          There is no automatic fix: the compiler cannot choose which layout is intended.
+
+          ### selectable
+          ''')])
+          PY
+          git add -N Sources/LoomCompiler/FixedTextLint.swift Tests/LoomTests/FixedTextLintTests.swift
+          git diff --check
+          git diff --stat
+          git diff --binary > "$GITHUB_WORKSPACE/proof-output/candidate.patch"
+      - name: Candidate release compiler and focused tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          swift build -c release --product loomc --scratch-path "$RUNNER_TEMP/candidate-build" --jobs 3
+          echo "CANDIDATE=$(swift build -c release --show-bin-path --scratch-path "$RUNNER_TEMP/candidate-build")/loomc" >> "$GITHUB_ENV"
+          swift test -c release --scratch-path "$RUNNER_TEMP/candidate-build" --filter FixedTextLintTests --jobs 3 2>&1 | tee "$GITHUB_WORKSPACE/proof-output/tests.txt"
+          grep -E 'testFixedLocalizedTextWarnsOnlyInCheckMode.*passed' "$GITHUB_WORKSPACE/proof-output/tests.txt"
+          grep -E 'testFlexibleOrIntentionalFixedTextDoesNotWarn.*passed' "$GITHUB_WORKSPACE/proof-output/tests.txt"
+          grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' "$GITHUB_WORKSPACE/proof-output/tests.txt"
+      - name: Scan genuine repository documents and measure instructions
+        working-directory: source
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import collections,hashlib,json,os,pathlib,re,shutil,statistics,subprocess,tempfile
+          base,candidate=os.environ['BASE'],os.environ['CANDIDATE']; bins=(base,candidate); prefix='Localized text in a fixed width and height'; dest=pathlib.Path(os.environ['GITHUB_WORKSPACE'])/'proof-output'; env=dict(os.environ,LC_ALL='C',TZ='UTC')
+          files=[pathlib.Path(x.decode()).resolve() for x in subprocess.check_output(['git','ls-files','-z','*.loom']).split(b'\0') if x]; files=[f for f in files if not f.name.endswith(('.test.loom','.mock.loom'))]; files.sort(key=lambda f:(-f.stat().st_size,str(f)))
+          def run(cmd): return subprocess.run(cmd,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=300)
+          def execute(cmd):
+              r=run(cmd)
+              if r.returncode: raise RuntimeError((cmd,r.returncode,r.stderr.decode(errors='replace')[-4000:],r.stdout.decode(errors='replace')[-4000:]))
+              return r
+          def parsed(r):
+              try: return json.loads(r.stdout)
+              except (ValueError,UnicodeDecodeError): return None
+          def issues(j): return collections.Counter(json.dumps(x,sort_keys=True) for x in j['issues'])
+          def delta(bj,cj):
+              assert all(bj[k]==cj[k] for k in ('files','checked','nodes')),(bj,cj)
+              added=issues(cj)-issues(bj); removed=issues(bj)-issues(cj); assert not removed and all(json.loads(x)['severity']=='warning' and json.loads(x)['message'].startswith(prefix) for x in added),(added,removed)
+              return list(added.elements())
+          with tempfile.TemporaryDirectory() as td, (dest/'scan.jsonl').open('w') as log:
+              out=pathlib.Path(td)/'out.loomb'; profile=pathlib.Path(td)/'measure.out'; selected=[]; scanned=0; skipped=0; new=[]
+              for f in files:
+                  b,c=(run([exe,'check',str(f),'--json']) for exe in bins); bj,cj=parsed(b),parsed(c)
+                  record={'path':str(f.relative_to(pathlib.Path.cwd())),'bytes':f.stat().st_size,'stock_exit':b.returncode,'candidate_exit':c.returncode}
+                  if b.returncode or not bj or not bj.get('ok'):
+                      skipped+=1; record['stock_failure']=bj if bj else b.stderr.decode(errors='replace')[-1000:]; record['candidate_failure']=cj if cj else c.stderr.decode(errors='replace')[-1000:]
+                  else:
+                      scanned+=1; assert c.returncode==0 and cj and cj.get('ok'),(record,cj)
+                      record['new_warnings']=delta(bj,cj); new.extend(record['new_warnings'])
+                      if len(selected)<5:
+                          out.unlink(missing_ok=True); bc=run([base,str(f),'-o',str(out)])
+                          if bc.returncode==0 and out.is_file(): selected.append(str(f))
+                          else: record['stock_compile_failure']=bc.stderr.decode(errors='replace')[-1000:]
+                  print(json.dumps(record,ensure_ascii=False),file=log,flush=True)
+              summary={'documents':len(files),'stock_success':scanned,'stock_failure':skipped,'new_warnings':new,'measurement_fixtures':selected}
+              (dest/'scan-summary.json').write_text(json.dumps(summary,indent=2,ensure_ascii=False)); print(json.dumps(summary,ensure_ascii=False),flush=True); assert selected,'No stock-valid fixture'
+              mode='callgrind'
+              if shutil.which('perf'):
+                  probe=run(['perf','stat','--no-big-num','-x,','-e','instructions:u','-o',str(profile),'--','/bin/true'])
+                  if probe.returncode==0 and profile.exists() and re.search(r'^\d+,',profile.read_text(),re.M): mode='perf'
+              if mode=='callgrind': assert shutil.which('valgrind'),'No instruction counter'
+              def measure(cmd):
+                  profile.unlink(missing_ok=True)
+                  wrapper=(['perf','stat','--no-big-num','-x,','-e','instructions:u','-o',str(profile),'--'] if mode=='perf' else ['valgrind','--tool=callgrind','--cache-sim=no','--branch-sim=no','--callgrind-out-file='+str(profile)])
+                  r=execute(wrapper+cmd); s=profile.read_text()
+                  if mode=='callgrind': assert re.search(r'^events:\s+Ir\s*$',s,re.M),s[:1000]
+                  m=(re.search(r'^(\d+),',s,re.M) if mode=='perf' else re.search(r'^summary:\s+(\d+)\s*$',s,re.M)); assert m and int(m.group(1))>0,(mode,s[:1000]); return int(m.group(1)),r
+              def args(b,f,kind): return [b,f,'-o',str(out)] if kind=='compile' else [b,'check',f,'--json']
+              def check(r):
+                  j=parsed(r); assert j and j['ok'] and j['checked']>0,j; return j
+              def sha(): return hashlib.sha256(out.read_bytes()).hexdigest()
+              total={k:[0,0] for k in ('compile','check')}
+              with (dest/'metrics.jsonl').open('w') as metrics:
+                  def report(value):
+                      line=json.dumps(value,ensure_ascii=False); print(line,file=metrics,flush=True); print(line,flush=True)
+                  report({'mode':mode,'fixtures':selected})
+                  for f in selected:
+                      rs=[]; shas=[]; ordinary_warnings=[]
+                      for b in bins:
+                          out.unlink(missing_ok=True); r=execute(args(b,f,'compile')); assert out.exists(); shas.append(sha()); ordinary_warnings.append(r.stderr); rs.append(check(execute(args(b,f,'check'))))
+                      assert shas[0]==shas[1],(f,shas); assert ordinary_warnings[0]==ordinary_warnings[1],(f,'ordinary compile diagnostic change')
+                      report({'file':f,'sha256':shas[0],'new_warnings':delta(*rs)})
+                      for kind in ('compile','check'):
+                          raw=[[],[]]
+                          for i in range(3):
+                              for ix in ((0,1) if i%2==0 else (1,0)):
+                                  out.unlink(missing_ok=True); n,r=measure(args(bins[ix],f,kind)); raw[ix].append(n)
+                                  if kind=='compile': assert sha()==shas[0]
+                                  else: assert issues(check(r))==issues(rs[ix])
+                          med=[statistics.median(l) for l in raw]; total[kind]=[x+y for x,y in zip(total[kind],med)]
+                          report({'file':f,'operation':kind,'raw':raw,'median':med,'delta_pct':100*(med[1]/med[0]-1)})
+                  for k,v in total.items(): report({'operation':k,'aggregate_median_sum':v,'delta_pct':100*(v[1]/v[0]-1)})
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compiler-proof
+          path: proof-output/
+          if-no-files-found: ignore
