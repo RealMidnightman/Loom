@@ -240,27 +240,11 @@ public enum LoomStandardLibrary {
         let interval = min(milliseconds / 1000, maximumClockIntervalSeconds)
         if let clockFactory { return clockFactory(interval * 1000, aligned, fire) }
         if let hostTime { return hostTime.clock(interval, aligned: aligned, fire: fire) }
-        let timer = DispatchSource.makeTimerSource(queue: .main)
         let leeway = DispatchTimeInterval.milliseconds(Int(min(interval * 100, 50)))
-        let untilMultiple = { interval - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: interval) }
-        let tick = { if !fire() { timer.cancel() } }
-        timer.setEventHandler(handler: tick)
-        #if canImport(Darwin)
-        if aligned {
-            let align = { timer.schedule(wallDeadline: .now() + untilMultiple(), repeating: interval, leeway: leeway) }
-            align()
-            let token = NotificationCenter.default.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { _ in
-                tick()
-                align()
-            }
-            timer.resume()
-            return {
-                NotificationCenter.default.removeObserver(token)
-                timer.cancel()
-            }
-        }
-        #endif
-        timer.schedule(deadline: .now() + (aligned ? untilMultiple() : interval), repeating: interval, leeway: leeway)
+        if aligned { return LoomAlignedClock.start(interval: interval, leeway: leeway, fire: fire) }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.setEventHandler { if !fire() { timer.cancel() } }
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: leeway)
         timer.resume()
         return { timer.cancel() }
     }

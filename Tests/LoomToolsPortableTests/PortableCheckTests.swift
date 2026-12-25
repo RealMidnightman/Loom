@@ -268,11 +268,11 @@ final class PortableCheckTests: XCTestCase {
     }
 
     func testCheckViewlessModuleRepoScreenIDAndPortableStringsParsing() throws {
-        let parsed = LoomPortableCheck.parseStrings("""
+        let parsed = LoomPortableCheck.loadStrings(try write("Localizable.strings", """
         /* header comment */
         "Demo.Title" = "Catalog \\"Heading\\"\\nLine 2";
-        SimpleKey = "Plain \\u0041";
-        """)
+        SimpleKey = "Plain \\U0041";
+        """, in: makeDirectory()))
         XCTAssertEqual(parsed["Demo.Title"], "Catalog \"Heading\"\nLine 2")
         XCTAssertEqual(parsed["SimpleKey"], "Plain A")
 
@@ -294,6 +294,16 @@ final class PortableCheckTests: XCTestCase {
         XCTAssertEqual(issues.count, 1)
         XCTAssertEqual(issues[0]["message"] as? String, "unknown localization key Demo.Missing")
         XCTAssertEqual(issues[0]["line"] as? Int, 1)
+    }
+
+    func testStringsAreReadInEveryEncodingAndNotFromABrokenFile() throws {
+        let folder = try makeDirectory(), text = "/* top */\n\"a\" = \"Привет, \\\"%1$@\\\"\\n\"; // tail\r\n\"b\"=\"\";"
+        let file = try write("Localizable.strings", text, in: folder)
+        for encoding in [String.Encoding.utf8, .utf16] {
+            try XCTUnwrap(text.data(using: encoding)).write(to: file)
+            XCTAssertEqual(LoomPortableCheck.loadStrings(file), ["a": "Привет, \"%1$@\"\n", "b": ""])
+        }
+        XCTAssertEqual(LoomPortableCheck.loadStrings(try write("broken.strings", "\"a\" = \"1\";\n\"b\" = ", in: folder)), [:])
     }
 
     func testCheckOfAFolderReadsAllItsFoldersExceptHiddenAndForeignOnes() throws {

@@ -1,5 +1,6 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import Foundation
+import class LoomCore.LoomAlignedClock
 import PlatformServices
 import PlatformWindows
 import WinSDK
@@ -85,6 +86,8 @@ final class WorkspaceTests: XCTestCase {
         let workspace = self.workspace
         var events: [String] = []
         let woke = expectation(description: "wake")
+        let clock = NotificationCenter.default.addObserver(forName: LoomAlignedClock.clockDidChange, object: nil, queue: nil) { _ in events.append("clock") }
+        defer { NotificationCenter.default.removeObserver(clock) }
         let sleep = workspace.observe(.willSleep) { events.append("sleep") }
         let wake = workspace.observe(.didWake) {
             XCTAssertTrue(Thread.isMainThread)
@@ -94,7 +97,8 @@ final class WorkspaceTests: XCTestCase {
         HostSessionEvents.changed(sleeping: true)
         HostSessionEvents.changed(sleeping: false)
         wait(for: [woke], timeout: 10)
-        XCTAssertEqual(events, ["sleep", "wake"])
+        XCTAssertEqual(events.filter { $0 != "clock" }, ["sleep", "wake"])
+        XCTAssertEqual(events.filter { $0 == "clock" }.count, 1)
         sleep.cancel()
         wake.cancel()
     }

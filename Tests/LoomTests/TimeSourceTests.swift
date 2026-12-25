@@ -133,8 +133,7 @@ final class TimeSourceTests: XCTestCase {
     }
 
     func testVeryLongClockIntervalsDoNotTrap() {
-        let cancel = LoomStandardLibrary.clock(intervalMs: 100_000_000_000_000, aligned: false) { true }
-        cancel()
+        for aligned in [false, true] { LoomStandardLibrary.clock(intervalMs: 100_000_000_000_000, aligned: aligned) { true }() }
     }
 
     func testClockFactoryReceivesClampedIntervals() {
@@ -146,20 +145,21 @@ final class TimeSourceTests: XCTestCase {
         XCTAssertEqual(clock.entries.first?.intervalMs, LoomStandardLibrary.maximumClockIntervalSeconds * 1000)
     }
 
-    #if canImport(Darwin)
     func testAlignedClockFiresWhenTheSystemClockChangesUntilCancelled() {
         var fired = 0
         let cancel = LoomStandardLibrary.clock(intervalMs: 3_600_000, aligned: true) {
             fired += 1
             return true
         }
-        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        NotificationCenter.default.post(name: LoomAlignedClock.clockDidChange, object: nil)
         XCTAssertEqual(fired, 1)
         cancel()
-        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        NotificationCenter.default.post(name: LoomAlignedClock.clockDidChange, object: nil)
         XCTAssertEqual(fired, 1)
+        #if canImport(Darwin)
+        XCTAssertEqual(LoomAlignedClock.clockDidChange, .NSSystemClockDidChange)
+        #endif
     }
-    #endif
 }
 
 final class SourceRestartTests: XCTestCase {

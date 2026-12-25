@@ -1,6 +1,7 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import CLoomHost
 import Foundation
+import class LoomCore.LoomAlignedClock
 import PlatformServices
 import PlatformWindows
 import WinSDK
@@ -123,7 +124,10 @@ final class HostSessionEvents: WindowsSessionBus {
         return Self.observers.add(handler)
     }
 
-    static func changed(sleeping: Bool) { observers.send(sleeping ? .suspend : .resume) }
+    static func changed(sleeping: Bool) {
+        if !sleeping { NotificationCenter.default.post(name: LoomAlignedClock.clockDidChange, object: nil) }
+        observers.send(sleeping ? .suspend : .resume)
+    }
 
     static func signal(_ kind: UInt32, _ value: UInt32) -> WindowsSessionSignal? {
         switch kind {
