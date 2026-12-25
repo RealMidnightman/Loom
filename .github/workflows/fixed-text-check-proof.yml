@@ -1,3 +1,4 @@
+# Isolated A/A/B proof; normal compilation must remain within stock variation.
 name: Fixed Text compiler proof v2
 on:
   push:
