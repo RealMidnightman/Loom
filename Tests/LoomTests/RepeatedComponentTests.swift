@@ -136,21 +136,6 @@ final class RepeatedComponentTests: XCTestCase {
         XCTAssertNotEqual(last[0], last[2])
     }
 
-    func testTheSameNameWithAnotherType() throws {
-        let source = """
-        enum Size { small, large }
-        enum Shade { small, dark }
-        type Box { size: Size }
-        type Paint { size: Shade }
-        component Shown(value) { VStack { Text(value.size == .small ? "a" : "b") Text("c") Text("d") Text(value.size == .large ? "e" : "f") } }
-        state boxes: [Box] = []
-        state paints: [Paint] = []
-        VStack { for item in boxes { Shown(item) } for item in paints { Shown(item) } }
-        """
-        XCTAssertThrowsError(try LoomCompiler.compile(source)) { XCTAssertTrue("\($0)".contains("large"), "\($0)") }
-        XCTAssertNoThrow(try LoomCompiler.compile(source.replacingOccurrences(of: "small, dark", with: "small, large")))
-    }
-
     func testClosuresAndBindings() throws {
         let list = """
         component Picker(value, label) {

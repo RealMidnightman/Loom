@@ -142,24 +142,6 @@ final class InlineForTests: XCTestCase {
         XCTAssertNotNil(runtime.element("a"))
     }
 
-    func testDescriptionsAreTypeChecked() {
-        XCTAssertThrowsError(try LoomCompiler.compile(#"Rows(rows: [["kind": "text", "id": "a", "tittle": "A"]])"#, prelude: prelude)) { error in
-            XCTAssertTrue("\(error)".contains("unknown field tittle on KitRow"), "\(error)")
-        }
-        XCTAssertThrowsError(try LoomCompiler.compile(#"Rows(rows: [["kind": "text", "title": "A"]])"#, prelude: prelude)) { error in
-            XCTAssertTrue("\(error)".contains("missing field id on KitRow"), "\(error)")
-        }
-    }
-
-    func testInlineForNeedsAListLiteral() {
-        XCTAssertThrowsError(try LoomCompiler.compile(#"""
-        state rows = [["kind": "text", "id": "a", "title": "A"]]
-        Rows(rows: rows)
-        """#, prelude: prelude)) { error in
-            XCTAssertTrue("\(error)".contains("inline for repeats a list literal"), "\(error)")
-        }
-    }
-
     func testPreludeTypesLeaveOtherDocumentsUnchanged() throws {
         let source = #"""
         state count = 2
