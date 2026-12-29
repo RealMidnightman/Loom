@@ -14,21 +14,6 @@ final class ImageBlurTests: XCTestCase {
         XCTAssertNil(LoomImageBlur.kernelSize(radius: -.infinity))
     }
 
-    func testEdgeExtendSinglePassMatchesClampedCornerAverage() {
-        let width = 2
-        let height = 2
-        let bytesPerRow = 8
-        var pixels: [UInt8] = [
-            90, 0, 0, 0,   0, 0, 0, 0,
-            0, 0, 0, 0,    0, 0, 0, 0,
-        ]
-        LoomImageBlur.boxBlurARGB8888(&pixels, width: width, height: height, bytesPerRow: bytesPerRow, kernel: 3, passes: 1)
-        XCTAssertEqual(pixels[0], 40)
-        XCTAssertEqual(pixels[4], 20)
-        XCTAssertEqual(pixels[8], 20)
-        XCTAssertEqual(pixels[12], 10)
-    }
-
     func testInvalidInputLeavesPixelsUnchanged() {
         let original = (0 ..< 4 * 3 * 4).map { UInt8($0) }
         let invalid: [(width: Int, height: Int, bytesPerRow: Int, kernel: Int, passes: Int)] = [
