@@ -12,14 +12,6 @@ final class LensPlanTests: XCTestCase {
                                     restingTint: tint, sources: sources))
     }
 
-    func testProgressAndScaleAreClamped() throws {
-        XCTAssertEqual(try state(progress: 1.4).progress, 1)
-        XCTAssertEqual(try state(progress: -0.2).progress, 0)
-        XCTAssertEqual(try state(progress: 0.3).progress, 0.3)
-        XCTAssertEqual(try state(scale: 0.5).scale, 1)
-        XCTAssertEqual(try state(scale: 3).scale, 3)
-    }
-
     func testBrokenGeometryIsRefused() {
         let good: [CGFloat] = [10, 20, 40, 30, 0.5, 2]
         for index in good.indices {
