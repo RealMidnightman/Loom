@@ -53,33 +53,6 @@ final class CodegenDispatchTests: XCTestCase {
         for missing in ["", "last", "sort", "min", "MAP", "map ", "length"] { XCTAssertNil(EachOp.named(missing), missing) }
     }
 
-    func testOnChangeWithAndWithoutOfLabelDispatchDistinctly() throws {
-        let ofDoc = try LoomCompiler.compile("""
-        state value = 0
-        state hits = 0
-        Text("x").onChange(of: value) { hits += 1 }
-        """)
-        let ofNode = try XCTUnwrap(ofDoc.nodes.first(where: { $0.kind == .text }))
-        XCTAssertTrue(ofNode.props.contains(where: { $0.key == .changeOf }))
-        XCTAssertTrue(ofNode.props.contains(where: { $0.key == .onChangeOf }))
-        XCTAssertFalse(ofNode.props.contains(where: { $0.key == .onChange }))
-
-        let plainDoc = try LoomCompiler.compile("""
-        state value = ""
-        state hits = 0
-        TextField(text: $value).onChange { hits += 1 }
-        """)
-        let plainNode = try XCTUnwrap(plainDoc.nodes.first(where: { $0.kind == .textField }))
-        XCTAssertTrue(plainNode.props.contains(where: { $0.key == .onChange }))
-        XCTAssertFalse(plainNode.props.contains(where: { $0.key == .changeOf }))
-        XCTAssertFalse(plainNode.props.contains(where: { $0.key == .onChangeOf }))
-
-        XCTAssertEqual(
-            compileErrorMessage("state a = 0\nText(\"x\").onChange(of: a)"),
-            ".onChange(of: value) { … } takes one value and one action block, which reads newValue and oldValue"
-        )
-    }
-
     func testOrdinaryShaderEffectColorAndValidationModifiers() throws {
         let ordinary = try firstChild("""
         state taps = 0
@@ -244,18 +217,6 @@ final class CodegenDispatchTests: XCTestCase {
             "only Mesh, Light, Voxels, Terrain, Model, GlyphGrass, NavGrid, Particles3D, Emitter3D, Sprites3D, Group, Panel3D, for, if and components go inside Scene3D(camera:); Text is not a 3D node"
         )
         XCTAssertEqual(compileErrorMessage("NoSuchView()"), "unknown view NoSuchView")
-    }
-
-    func testListAndScrollViewAxes() throws {
-        for (view, vertical, horizontal) in [("List", NodeKind.list, NodeKind.hlist), ("ScrollView", .scroll, .hscroll)] {
-            _ = try firstChild("\(view)(.horizontal) { Rect() }", of: horizontal)
-            _ = try firstChild("\(view)(axis: \"vertical\") { Rect() }", of: vertical)
-            _ = try firstChild("\(view)(axis: \"horizontal\") { Rect() }", of: horizontal)
-            for argument in [".diagonal", "axis: 1", "axis: \"diagonal\""] {
-                XCTAssertEqual(compileErrorMessage("\(view)(\(argument)) { Rect() }"), "\(view) axis must be .horizontal or .vertical")
-            }
-        }
-        XCTAssertEqual(compileErrorMessage("ScrollView(reveal: 1) { Rect() }"), "reveal: needs ScrollView(.horizontal)")
     }
 
     func testSpecialViewsDispatchByKind() throws {

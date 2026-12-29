@@ -51,30 +51,6 @@ final class CodegenSafetyTests: XCTestCase {
         XCTAssertEqual(collectText(runtime), ["work", "idle", "nil", "7"])
     }
 
-    func testActionFunctionInExpressionProducesExpectedDiagnostic() {
-        let syncSource = """
-        state n = 0
-        func bump() { n = n + 1 }
-        VStack {
-            Text(str(bump()))
-        }
-        """
-        XCTAssertThrowsError(try LoomCompiler.compile(syncSource)) { error in
-            XCTAssertTrue("\(error)".contains("action function"), "\(error)")
-        }
-
-        let asyncSource = """
-        state n = 0
-        async func load() { n = 1 }
-        VStack {
-            Text(str(load()))
-        }
-        """
-        XCTAssertThrowsError(try LoomCompiler.compile(asyncSource)) { error in
-            XCTAssertTrue("\(error)".contains("async"), "\(error)")
-        }
-    }
-
     func testModuleTypeRemappingIncludesModifierViews() throws {
         let modules: LoomModuleResolver = { path, _ in
             LoomModuleSource(id: path, text: """

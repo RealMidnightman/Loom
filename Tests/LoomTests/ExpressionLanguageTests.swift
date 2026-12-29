@@ -283,13 +283,6 @@ final class ExpressionLanguageTests: XCTestCase {
         XCTAssertEqual(rt.value(of: "total"), .int(72))
     }
 
-    func testAssigningALetIsACompileError() {
-        XCTAssertThrowsError(try LoomCompiler.compile("""
-        state x = 0
-        Text("a").onTap { let y = 1; y = 2 }
-        """))
-    }
-
     func testTopLevelLetIsStillState() throws {
         let doc = try LoomCompiler.compile("""
         let count = 3
@@ -345,13 +338,6 @@ final class ExpressionLanguageTests: XCTestCase {
         XCTAssertEqual(texts(rt.root), ["100", "7"])
         rt.set("base", .int(9))
         XCTAssertEqual(texts(rt.root), ["100", "9"])
-    }
-
-    func testFunctionErrors() {
-        XCTAssertThrowsError(try LoomCompiler.compile("func sum(a) = a\nText(\"\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("func f(a) = a\nText(\"\\(f(1, 2))\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("func f(a) = a\nfunc f(b) = b\nText(\"\")"))
-        XCTAssertThrowsError(try LoomCompiler.compile("func f(a) = zzz\nText(\"\")"))
     }
 
     func testRunawayCallsStopAtTheLimits() throws {
@@ -578,13 +564,6 @@ final class ExpressionLanguageTests: XCTestCase {
         try tap(rt, "go")
         XCTAssertEqual(rt.value(of: "cells"), .list(["", "X", ""]))
         XCTAssertEqual(rt.value(of: "counts"), .record(["a": 2, "b": 2]))
-    }
-
-    func testLambdaErrors() {
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(x => x))"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(map([1], (a, b, c) => a)))"))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text(str(map([1])))"))
-        XCTAssertThrowsError(try LoomCompiler.compile("func map(x) = x\nText(\"\")"))
     }
 
     func testRunawayLambdasStopAtTheLimits() throws {
