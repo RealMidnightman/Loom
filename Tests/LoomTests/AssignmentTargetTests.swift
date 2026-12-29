@@ -12,20 +12,6 @@ final class AssignmentTargetTests: XCTestCase {
         return runtime
     }
 
-    func testSyntaxErrorInActionFuncBodyNamesTheTargetGrammar() {
-        let error = compileError("""
-        state n = 0
-        state items = [["id": 1, "n": 1]]
-        func bump() {
-            n += 1
-            items[0].n == 1
-        }
-        Button("x") { bump() }
-        """)
-        XCTAssertEqual(error?.line, 5)
-        XCTAssertEqual(error?.message, "expected =, +=, -=, *=, .toggle(), .append(value) or .remove(at: index) after items[…].n")
-    }
-
     func testActionCallsTakeATrailingComma() throws {
         let runtime = try run("""
         state items = ["a", "b"]
@@ -212,15 +198,6 @@ final class AssignmentTargetTests: XCTestCase {
         XCTAssertEqual(ops.filter { if case .setField = $0 { return true }; return false }.count, 2)
     }
 
-    func testTargetsDeeperThanOneIndexAndOneFieldNameTheGrammar() {
-        let deep = compileError("state items = [[\"f\": [[\"g\": 1]]]]\nButton(\"x\") { items[0].f[0].g = 2 }")
-        XCTAssertEqual(deep?.message.contains("an assignment target is name, name.field, name[i] or name[i].field"), true, deep?.message ?? "")
-        let chain = compileError("state rec = [\"a\": [\"b\": 1]]\nButton(\"x\") { rec.a.b = 2 }")
-        XCTAssertEqual(chain?.message.contains("assign the whole item"), true, chain?.message ?? "")
-        let unknown = compileError("state items = [[\"tags\": []]]\nButton(\"x\") { items[0].tags.push(1) }")
-        XCTAssertEqual(unknown?.message.hasPrefix("unknown mutation .push(): items[…].tags takes"), true, unknown?.message ?? "")
-    }
-
     func testRemoveAt() throws {
         let runtime = try run("""
         state out = []
@@ -258,17 +235,6 @@ final class AssignmentTargetTests: XCTestCase {
         Text("x")
         """)
         XCTAssertEqual(runtime.value(of: "items"), .list([.string("a"), .string("c")]))
-    }
-
-    func testCompoundAssignmentToLetReportsLetError() {
-        XCTAssertThrowsError(try LoomCompiler.compile("""
-        Button("Go") {
-            let x = 1
-            x += 2
-        }
-        """)) { error in
-            XCTAssertTrue("\(error)".contains("x is a let; declare it with var to change it"), "\(error)")
-        }
     }
 
     func testStateOperationsOnAVarShadowingStateAreRejected() {

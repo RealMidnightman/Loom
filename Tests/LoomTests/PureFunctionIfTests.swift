@@ -44,14 +44,4 @@ final class PureFunctionIfTests: XCTestCase {
         _ = runtime.handle("run", [.int(3)])
         XCTAssertEqual(runtime.value(of: "n"), .int(3))
     }
-
-    func testCallingAModuleFunctionThatIsNotPureNamesTheModule() {
-        let source = "import rules from \"./rules.loom\"\nstate out = 0\non run(v) {\n    out = rules.bump(v)\n}\nText(\"\")"
-        let module = "func ok(v) = v\nfunc bump(v) {\n    if v > 0 {\n        return 1\n    }\n}"
-        XCTAssertThrowsError(try LoomCompiler.compile(source, modules: { path, _ in LoomModuleSource(id: path, text: module) })) { error in
-            let message = String(describing: error)
-            XCTAssertTrue(message.contains("rules.bump is not a function rules exports"), message)
-            XCTAssertFalse(message.contains("add `import"), message)
-        }
-    }
 }

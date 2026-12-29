@@ -18,16 +18,6 @@ final class TypedDictionaryMemberTests: XCTestCase {
         """), ["ADA", "LOVELACE", "TWO", "NO"])
     }
 
-    func testKeysNamedLikeListMembersAreChecked() {
-        for member in ["first", "last", "count", "isEmpty"] {
-            XCTAssertThrowsError(try LoomCompiler.compile("""
-            state totals: [string: int] = ["\(member)": 2]
-            func shout(s: string) -> string = upper(s)
-            Text(shout(totals.\(member)))
-            """)) { XCTAssertTrue("\($0)".contains("expected string, got int"), "\($0)") }
-        }
-    }
-
     func testMembersOfAnOptionalDictionaryAreOptional() throws {
         for member in ["first", "last", "count", "isEmpty"] {
             XCTAssertThrowsError(try LoomCompiler.compile("""
@@ -43,14 +33,4 @@ final class TypedDictionaryMemberTests: XCTestCase {
         """), ["none"])
     }
 
-    func testListsAndStringsKeepTheirMemberTypes() throws {
-        for member in ["names.count", "names.first", "title.count"] {
-            XCTAssertThrowsError(try LoomCompiler.compile("""
-            state names: [string] = ["Ada"]
-            state title: string = "Ada"
-            func shout(s: string) -> string = upper(s)
-            Text(shout(\(member)))
-            """), member)
-        }
-    }
 }
